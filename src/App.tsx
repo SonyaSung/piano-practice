@@ -74,7 +74,7 @@ const App: React.FC = () => {
         if (mediaRef.current !== media) return;
         voiceEndRef.current = null;
         setIsPlaying(false);
-        voice.setNotice('瀏覽器未允許播放，請先手動按一次播放。');
+        voice.setProblem('瀏覽器未允許播放，請先手動按一次播放。');
       });
     };
     const control = voiceControl(said);
@@ -110,7 +110,7 @@ const App: React.FC = () => {
         return;
       }
       if (!loopRegion || loopRegion.end > media.duration) {
-        voice.setNotice('先說「從第五秒播到第十二秒」設定片段。');
+        voice.setProblem('先說「從第五秒播到第十二秒」設定片段。');
         return;
       }
       voiceEndRef.current = null;
@@ -141,7 +141,7 @@ const App: React.FC = () => {
     }
     const range = voicePlayback(said, media.currentTime, media.duration);
     if (!range) {
-      voice.setNotice('沒執行這句。可試「播放六到二十秒」或「循環播放六到二十秒」，片段須在影片長度內。');
+      voice.setProblem('沒執行這句。可試「播放六到二十秒」或「循環播放六到二十秒」，片段須在影片長度內。');
       return;
     }
     voiceEndRef.current = range.end;
@@ -646,10 +646,16 @@ const App: React.FC = () => {
                     className="rounded border border-gray-600 px-2 py-1 hover:bg-gray-700 disabled:opacity-50">
                     {voice.armed ? '停止語音控制' : '開啟語音控制'}
                   </button>
-                  <span>「一到三秒」、「播放二到十二秒」、「循環播放六到二十秒」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」、「加速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
-                  <span role="status">{voice.listening ? '正在聆聽。' : voice.armed ? '正在連接語音。' : ''} {voice.heard ? '聽到：「' + voice.heard + '」。' : ''} {voice.notice}</span>
+                  {voice.armed && <span role="status">{voice.listening ? '正在聆聽' : '正在連接'}</span>}
+                  {voice.problem && (
+                    <div role="alert" className="basis-full flex items-start gap-2 rounded border border-amber-600/40 p-2">
+                      <span className="flex-1">{voice.problem}{voice.heard && '（聽到：「' + voice.heard + '」）'}</span>
+                      <button type="button" aria-label="關閉提醒" onClick={() => voice.setProblem('')}>✕</button>
+                    </div>
+                  )}
                 </>
-              ) : <span>此瀏覽器不支援語音控制，仍可手動播放。</span>}
+              ) : <span>此瀏覽器不支援語音控制。</span>}
+              <a href="/voice-help.html" target="_blank" rel="noopener noreferrer" className="ml-auto underline">口令說明<span className="sr-only">（新分頁）</span></a>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               

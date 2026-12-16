@@ -13,7 +13,8 @@ type Speech = {
 export function usePracticeSpeech(enabled: boolean, command: (text: string) => void) {
   const [armed, setArmed] = useState(false);
   const [listening, setListening] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState('');
+  const setNotice = (...notice: [string]) => { if (notice.length) setProblem(''); };
   const [heard, setHeard] = useState('');
   const cleanup = useRef<(() => void) | null>(null);
   const latest = useRef(command);
@@ -92,11 +93,11 @@ export function usePracticeSpeech(enabled: boolean, command: (text: string) => v
         if (!live || speech !== current || error === 'no-speech') return;
         stop();
         if (error === 'not-allowed' || error === 'service-not-allowed') {
-          setNotice('Safari 未允許語音。請確認麥克風權限與 Siri，再重新開啟。');
+          setProblem('Safari 未允許語音。請確認麥克風權限與 Siri，再重新開啟。');
         } else if (error === 'audio-capture') {
-          setNotice('無法使用麥克風；若正在通話，請結束通話再試。');
+          setProblem('無法使用麥克風；若正在通話，請結束通話再試。');
         } else {
-          setNotice('語音辨識中斷，請重新開啟；手動按鈕仍可用。');
+          setProblem('語音辨識中斷，請重新開啟；手動按鈕仍可用。');
         }
       };
       current.onend = () => {
@@ -105,7 +106,7 @@ export function usePracticeSpeech(enabled: boolean, command: (text: string) => v
         speech = null;
         if (++restartsWithoutResult > 3 || document.hidden) {
           stop();
-          setNotice('瀏覽器已停止聆聽，可再按一次開啟。');
+          setProblem('瀏覽器已停止聆聽，可再按一次開啟。');
           return;
         }
         retry = window.setTimeout(start, 450);
@@ -114,7 +115,7 @@ export function usePracticeSpeech(enabled: boolean, command: (text: string) => v
         current.start();
       } catch {
         stop();
-        setNotice('Safari 無法啟動或重啟語音，請再按一次開啟。');
+        setProblem('Safari 無法啟動或重啟語音，請再按一次開啟。');
       }
     };
 
@@ -124,5 +125,5 @@ export function usePracticeSpeech(enabled: boolean, command: (text: string) => v
     setNotice('');
     start();
   };
-  return { supported: !!Recognition, armed, listening, notice, heard, toggle, setNotice };
+  return { supported: !!Recognition, armed, listening, problem, heard, toggle, setNotice, setProblem };
 }

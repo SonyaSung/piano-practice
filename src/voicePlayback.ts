@@ -63,7 +63,9 @@ export function voiceControl(text: string) {
   if (/^(?:加速|快一點|快一点|再快一點|再快一点)(?:播放)?$/.test(s)) return { type: 'stepRate', value: 0.25 } as const;
   if (/^(?:減速|减速|慢一點|慢一点|再慢一點|再慢一点)(?:播放)?$/.test(s)) return { type: 'stepRate', value: -0.25 } as const;
   if (/^(?:慢放|半速)(?:播放)?$/.test(s)) return { type: 'rate', value: 0.5 } as const;
-  const speed = /^(?:(?:改用|速度|速度調到|速度调到|用))?(0\.(?:25|5|75)|1(?:\.(?:25|5|75))?|2)倍(?:速)?(?:播放)?$/.exec(s);
+  const spokenDigits: Record<string,string> = {零:'0',〇:'0',一:'1',二:'2',兩:'2',两:'2',四:'4',五:'5',七:'7',點:'.',点:'.'};
+  const normalizedRate = s.replace(/[零〇一二兩两四五七點点]/g, digit => spokenDigits[digit]);
+  const speed = /^(?:(?:改用|速度|速度調到|速度调到|用))?(0\.(?:25|5|75)|1(?:\.(?:25|5|75))?|2)倍(?:速)?(?:播放)?$/.exec(normalizedRate);
   return speed ? { type: 'rate', value: Number(speed[1]) } as const : null;
 }
 export function stepPlaybackRate(current: number, delta: number) {

@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { voicePlayback as p, voiceControl as c, voiceLoopRange as l, stepPlaybackRate, clampPan } from '../src/voicePlayback.ts';
 const cases = [
+  ['spoken half speed', c('零點五倍速'), {type:'rate',value:0.5}],
+  ['spoken three quarter speed', c('零點七五倍速'), {type:'rate',value:0.75}],
+  ['spoken original speed', c('一倍速'), {type:'rate',value:1}],
+  ['spoken double speed', c('兩倍速'), {type:'rate',value:2}],
+  ['simplified spoken double speed', c('两倍速'), {type:'rate',value:2}],
   ['real iPhone transcript', l('循環播放六到20秒',59), {start:6,end:20}],
   ['loop suffix with natural particle', l('五到十秒的循環播放',59), {start:5,end:10}],
   ['loop suffix in simplified Chinese', l('五到十秒的循环播放',59), {start:5,end:10}],
