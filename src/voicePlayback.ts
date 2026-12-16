@@ -46,7 +46,7 @@ export function voicePlayback(text: string, now: number, duration: number) {
 export function voiceLoopRange(text: string, duration: number) {
   const spoken = text.normalize('NFKC').replace(/[\s，。！？、,!?；;：:]/g, '').replace(/\.$/, '').replace(/^[請请]/,'');
   const match = /^(?:一直|重複|重复|循環|循环)(?:播放|播|放)?(.+)$/.exec(spoken)
-    ?? /^(.+?)(?:循環|循环|重複|重复)(?:播放|播|放)?$/.exec(spoken);
+    ?? /^(.+?)(?:的)?(?:循環|循环|重複|重复)(?:播放|播|放)?$/.exec(spoken);
   if (!match) return null;
   const range = voicePlayback(match[1], 0, duration);
   return range && range.end !== null ? { start: range.start, end: range.end } : null;

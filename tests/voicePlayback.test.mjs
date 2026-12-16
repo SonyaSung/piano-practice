@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { voicePlayback as p, voiceControl as c, voiceLoopRange as l, stepPlaybackRate, clampPan } from '../src/voicePlayback.ts';
 const cases = [
   ['real iPhone transcript', l('循環播放六到20秒',59), {start:6,end:20}],
+  ['loop suffix with natural particle', l('五到十秒的循環播放',59), {start:5,end:10}],
+  ['loop suffix in simplified Chinese', l('五到十秒的循环播放',59), {start:5,end:10}],
   ['loop suffix', l('六到二十秒循環播放',59), {start:6,end:20}],
   ['loop with polite prefix', l('請循環播放六到二十秒',59), {start:6,end:20}],
   ['plain playback is not a loop', l('播放六到二十秒',59), null],
