@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { displayHandView, handCommand, makeHandView, readHandViews } from '../src/handViews.ts';
-import { estimatePitch, semitoneDifference, stablePitch } from '../src/pitchMatch.ts';
+import { estimatePitch, pitchMatchRejection, semitoneDifference, stablePitch } from '../src/pitchMatch.ts';
 import { voicePlayback } from '../src/voicePlayback.ts';
 
 for (const phrase of ['看左手', '請切左手', '看左邊', '左手視角', '看左边']) {
@@ -45,4 +45,23 @@ test('silence, and inconsistent notes', () => {
   assert.equal(stablePitch([60, 72, 84, 96, 108, 120]), null);
   assert.equal(stablePitch([110, 109.9, 110.2, 110, 220]), 110);
   assert.equal(semitoneDifference(110, 220), 12);
+});
+
+for (const rate of [44100, 48000]) for (const hz of [65.4, 98]) {
+  test('same note under weak fundamental and dominant even harmonic: ' + rate + '/' + hz, () => {
+    const tone = (amplitudes) => Float32Array.from({ length: 4096 }, (_, i) =>
+      amplitudes.reduce((sum, a, k) => sum + a * Math.sin(2 * Math.PI * hz * (k + 1) * i / rate), 0)
+      * Math.exp(-i / 3300));
+    const teacher = estimatePitch(tone([0.12, 0.25, 0.18]), rate);
+    const self = estimatePitch(tone([0.04, 0.25, 0.02]), rate);
+    assert.ok(teacher && self && Math.abs(semitoneDifference(teacher, self)) < 0.08, String(self));
+    const genuinelyHigher = estimatePitch(tone([0, 0.25, 0]), rate);
+    assert.ok(genuinelyHigher && Math.abs(semitoneDifference(2 * hz, genuinelyHigher)) < 0.08);
+  });
+}
+test('an octave mismatch is not automatically applied or folded', () => {
+  assert.match(pitchMatchRejection(semitoneDifference(65.4, 130.8)), /八度.*泛音.*不套用/);
+  assert.match(pitchMatchRejection(-11.7), /泛音/);
+  assert.match(pitchMatchRejection(8), /六個半音/);
+  assert.equal(pitchMatchRejection(-1.25), null);
 });

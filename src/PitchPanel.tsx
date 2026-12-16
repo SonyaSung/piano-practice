@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import createStretch from 'signalsmith-stretch';
 import stretchModule from 'signalsmith-stretch?url';
-import { estimatePitch, semitoneDifference, stablePitch } from './pitchMatch';
+import { estimatePitch, pitchMatchRejection, semitoneDifference, stablePitch } from './pitchMatch';
 
 createStretch.moduleUrl = stretchModule;
 type StretchNode = Awaited<ReturnType<typeof createStretch>>;
@@ -143,10 +143,8 @@ export function PitchPanel({ mediaRef, begin, finish, disabled }: {
         } finally { input.disconnect(); meter.disconnect(); silent.disconnect(); }
       } else if (refHz && targetHz) {
         const semitones = semitoneDifference(refHz, targetHz);
-        if (!Number.isFinite(semitones) || Math.abs(semitones) > 6) {
-          setNotice('兩音相差超過六個半音。請確認量的是同一根弦的散音。');
-          return;
-        }
+        const rejection = pitchMatchRejection(semitones);
+        if (rejection) { setNotice(rejection); return; }
         const g = await getGraph(element);
         if (!active()) return;
         if (Math.abs(semitones) < 0.02) {
@@ -194,6 +192,7 @@ export function PitchPanel({ mediaRef, begin, finish, disabled }: {
   };
 
   const difference = refHz && targetHz ? semitoneDifference(refHz, targetHz) : null;
+  const rejection = difference === null ? null : pitchMatchRejection(difference);
   const cents = (s: number) => (s > 0 ? '+' : '') + Math.round(s * 100) + ' 音分';
 
   return (
@@ -203,7 +202,7 @@ export function PitchPanel({ mediaRef, begin, finish, disabled }: {
       <div className="flex flex-wrap gap-2">
         <button type="button" className="rounded bg-virtuoso-700 px-2 py-2 disabled:opacity-40" disabled={working || disabled} onClick={() => void run('reference')}>量老師的琴</button>
         <button type="button" className="rounded bg-virtuoso-700 px-2 py-2 disabled:opacity-40" disabled={working || disabled || !refHz} onClick={() => void run('mic')}>量我的琴</button>
-        <button type="button" className="rounded bg-virtuoso-700 px-2 py-2 disabled:opacity-40" disabled={working || disabled || difference === null} onClick={() => void run('apply')}>套用變調</button>
+        <button type="button" className="rounded bg-virtuoso-700 px-2 py-2 disabled:opacity-40" disabled={working || disabled || difference === null || !!rejection} onClick={() => void run('apply')}>套用變調</button>
         {applied !== null && <button type="button" className="rounded bg-virtuoso-700 px-2 py-2" disabled={working} onClick={() => {
           const g = graph.current;
           if (g) { g.wet.gain.value = 0; g.dry.gain.value = 1; }
@@ -223,7 +222,7 @@ export function PitchPanel({ mediaRef, begin, finish, disabled }: {
         {difference !== null && <span>量得 {cents(difference)}。 </span>}
         {applied !== null && <span>已套用 {cents(applied)}。 </span>}
         {applied !== null && difference !== null && Math.abs(applied - difference) >= 0.35 && <span>兩根弦的差距不同，整段變調無法同時對齊。 </span>}
-        {notice}
+        {rejection ?? notice}
       </div>
     </details>
   );
