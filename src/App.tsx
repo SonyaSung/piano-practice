@@ -5,7 +5,7 @@ import {
   ShareIcon, BookOpenIcon, CheckIcon
 } from './components/Icons';
 // FORCE_DEPLOY_TIMESTAMP: V_CLEAN_REBOOT_01
-import { voiceControl, voicePlayback } from './voicePlayback';
+import { clampPan, stepPlaybackRate, voiceControl, voicePlayback } from './voicePlayback';
 import { usePracticeSpeech } from './usePracticeSpeech';
 import type { LoopRegion, RecordingSession } from './types';
 import { getPracticeAdvice } from './services/geminiService';
@@ -31,7 +31,8 @@ const App: React.FC = () => {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef<{ x: number, y: number }>({ x: 0, y: 0 });
+  const dragStartRef = useRef<{ id: number, x: number, y: number } | null>(null);
+  const playerBoxRef = useRef<HTMLDivElement>(null);
 
   // --- State: Looping ---
   const [loopRegion, setLoopRegion] = useState<LoopRegion | null>(null);
@@ -120,15 +121,16 @@ const App: React.FC = () => {
       play();
       return;
     }
-    if (control?.type === 'rate') {
-      media.playbackRate = control.value;
-      setPlaybackRate(control.value);
-      voice.setNotice('速度設為 ' + control.value + ' 倍。');
+    if (control?.type === 'rate' || control?.type === 'stepRate') {
+      const rate = control.type === 'rate' ? control.value : stepPlaybackRate(media.playbackRate, control.value);
+      media.playbackRate = rate;
+      setPlaybackRate(rate);
+      voice.setNotice('速度設為 ' + rate + ' 倍。');
       return;
     }
     const range = voicePlayback(said, media.currentTime, media.duration);
     if (!range) {
-      voice.setNotice('沒有辨識到有效口令。試說：從第五秒播到第十二秒。');
+      voice.setNotice('沒有執行這句口令。片段的終點須晚於起點，且不能超過影片長度。');
       return;
     }
     voiceEndRef.current = range.end;
@@ -275,37 +277,31 @@ const App: React.FC = () => {
   };
 
   // --- Handlers: Zoom & Pan ---
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (zoom > 1) {
-      setIsDragging(true);
-      // Store initial offset
-      dragStartRef.current = { 
-        x: e.clientX - pan.x, 
-        y: e.clientY - pan.y 
-      };
-    }
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (zoom <= 1 || !e.isPrimary || e.button !== 0) return;
+    dragStartRef.current = { id: e.pointerId, x: e.clientX - pan.x, y: e.clientY - pan.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (isDragging) {
-      e.preventDefault();
-      setPan({
-        x: e.clientX - dragStartRef.current.x,
-        y: e.clientY - dragStartRef.current.y
-      });
-    }
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStartRef.current;
+    if (!start || e.pointerId !== start.id) return;
+    const box = e.currentTarget;
+    setPan(clampPan(e.clientX - start.x, e.clientY - start.y, zoom, box.clientWidth, box.clientHeight));
   };
 
-  const handleMouseUp = () => {
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartRef.current?.id !== e.pointerId) return;
+    dragStartRef.current = null;
     setIsDragging(false);
   };
 
   const handleZoomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newZoom = Number(e.target.value);
     setZoom(newZoom);
-    if (newZoom === 1) {
-      setPan({ x: 0, y: 0 });
-    }
+    const box = playerBoxRef.current;
+    if (box) setPan(current => clampPan(current.x, current.y, newZoom, box.clientWidth, box.clientHeight));
   };
 
   const resetZoom = () => {
@@ -515,10 +511,16 @@ const App: React.FC = () => {
           {/* Main Player Display */}
           <div 
             className="relative aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 group select-none"
-            onMouseDown={mediaType === 'video' ? handleMouseDown : undefined}
-            onMouseMove={mediaType === 'video' ? handleMouseMove : undefined}
-            onMouseUp={mediaType === 'video' ? handleMouseUp : undefined}
-            onMouseLeave={mediaType === 'video' ? handleMouseUp : undefined}
+            ref={playerBoxRef}
+            style={{
+              touchAction: mediaType === 'video' && zoom > 1 ? 'none' : 'auto',
+              cursor: mediaType === 'video' && zoom > 1 ? (isDragging ? 'grabbing' : 'grab') : 'default',
+            }}
+            onPointerDown={mediaType === 'video' ? handlePointerDown : undefined}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+            onLostPointerCapture={handlePointerEnd}
           >
             {!mediaSrc ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-virtuoso-700 p-6 text-center">
@@ -536,10 +538,10 @@ const App: React.FC = () => {
                     preload="metadata"
                     key={mediaSrc}
                     src={mediaSrc}
-                    className="w-full h-full object-contain transition-transform duration-75"
+                    className={"w-full h-full object-contain " + (isDragging ? '' : 'transition-transform duration-75')}
                     style={{
                       transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                      cursor: zoom > 1 ? (isDragging ? 'grabbing' : 'grab') : 'default'
+                      pointerEvents: zoom > 1 ? 'none' : 'auto'
                     }}
                     onClick={zoom === 1 && !useNativeControls ? togglePlay : undefined}
                     onTimeUpdate={handleTimeUpdate}
@@ -582,7 +584,7 @@ const App: React.FC = () => {
             {/* Zoom Indicator (when zoomed) */}
             {zoom > 1 && (
                <div className="absolute top-4 right-4 bg-black/60 backdrop-blur text-white px-2 py-1 rounded text-xs font-bold pointer-events-none">
-                 {zoom.toFixed(1)}x
+                 {zoom.toFixed(1)}x · 拖曳看局部
                </div>
             )}
           </div>
@@ -628,13 +630,13 @@ const App: React.FC = () => {
             <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-gray-300">
               {voice.supported ? (
                 <>
-                  <button type="button" onClick={voice.toggle} aria-pressed={voice.listening}
-                    disabled={!voice.listening && (!mediaReady || isRecording || comparisonMode)}
+                  <button type="button" onClick={voice.toggle} aria-pressed={voice.armed}
+                    disabled={!voice.armed && (!mediaReady || isRecording || comparisonMode)}
                     className="rounded border border-gray-600 px-2 py-1 hover:bg-gray-700 disabled:opacity-50">
-                    {voice.listening ? '停止語音控制' : '開啟語音控制'}
+                    {voice.armed ? '停止語音控制' : '開啟語音控制'}
                   </button>
-                  <span>「從第五秒播到第十二秒」、「往回五秒播到這裡」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
-                  <span role="status">{voice.notice || (voice.listening ? '正在聆聽' : '')}</span>
+                  <span>「從第五秒播到第十二秒」、「往回五秒播到這裡」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」、「加速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
+                  <span role="status">{voice.listening ? '正在聆聽。' : voice.armed ? '正在連接語音。' : ''} {voice.heard ? '聽到：「' + voice.heard + '」。' : ''} {voice.notice}</span>
                 </>
               ) : <span>此瀏覽器不支援語音控制，仍可手動播放。</span>}
             </div>
@@ -715,6 +717,8 @@ const App: React.FC = () => {
                     <option value="1">1.00x</option>
                     <option value="1.25">1.25x</option>
                     <option value="1.5">1.50x</option>
+                    <option value="1.75">1.75x</option>
+                    <option value="2">2.00x</option>
                   </select>
                 </div>
 

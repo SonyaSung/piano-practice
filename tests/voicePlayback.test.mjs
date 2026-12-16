@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { voicePlayback as p, voiceControl as c } from '../src/voicePlayback.ts';
+import { voicePlayback as p, voiceControl as c, stepPlaybackRate, clampPan } from '../src/voicePlayback.ts';
 const cases = [
+  ['minutes and seconds', p('從一分零五秒放到一分二十秒',2,120), {start:65,end:80}],
+  ['spoken hundreds', p('從第一百零一秒播到第一百二十秒',2,180), {start:101,end:120}],
+  ['fractional seconds', p('從第1.5秒放到第20秒',2,40), {start:1.5,end:20}],
+  ['reported exact wording', p('从第一秒放到第二十秒',2,40), {start:1,end:20}],
+  ['Arabic numbers and omitted from', p('第1秒放到第20秒',2,40), {start:1,end:20}],
+  ['spoken speed up', c('加速'), {type:'stepRate',value:0.25}],
+  ['spoken slow down', c('慢一點'), {type:'stepRate',value:-0.25}],
+  ['rate change', stepPlaybackRate(0.5,0.25), 0.75],
+  ['rate limit', stepPlaybackRate(2,0.25), 2],
+  ['zoomed pan bounded on both axes', clampPan(400,-250,2,300,160), {x:150,y:-80}],
+  ['unzoomed pan resets', clampPan(20,40,1,300,160), {x:0,y:0}],
   ['absolute range', p('請從第五秒播到第十二秒。',20,60), {start:5,end:12}],
   ['start/end labels', p('起點第５秒，終點第１２秒',20,60), {start:5,end:12}],
   ['relative start with explicit end', p('起點前五秒，終點第十八秒',20,60), {start:15,end:18}],

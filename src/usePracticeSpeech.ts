@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 type SpeechResult = { isFinal: boolean; 0?: { transcript: string } };
 type Speech = {
   lang: string; continuous: boolean; interimResults: boolean;
+  onstart: (() => void) | null;
   onresult: ((e: { resultIndex: number; results: ArrayLike<SpeechResult> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -10,89 +11,118 @@ type Speech = {
 };
 
 export function usePracticeSpeech(enabled: boolean, command: (text: string) => void) {
+  const [armed, setArmed] = useState(false);
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState('');
-  const active = useRef<Speech | null>(null);
+  const [heard, setHeard] = useState('');
+  const cleanup = useRef<(() => void) | null>(null);
   const latest = useRef(command);
   useEffect(() => { latest.current = command; }, [command]);
   const host = window as unknown as { SpeechRecognition?: new () => Speech; webkitSpeechRecognition?: new () => Speech };
   const Recognition = host.SpeechRecognition ?? host.webkitSpeechRecognition;
 
   useEffect(() => {
-    const stop = () => {
-      const speech = active.current;
-      active.current = null;
-      if (speech) {
-        speech.onend = null;
-      speech.onresult = null;
-      speech.onerror = null;
-        speech.abort();
-      }
-    };
     const hidden = () => {
-      if (!document.hidden || !active.current) return;
-      stop();
-      setListening(false);
-      setNotice('頁面切到背景，語音已關閉。');
+      if (document.hidden && cleanup.current) {
+        cleanup.current();
+        setNotice('頁面切到背景，語音已關閉。');
+      }
     };
     document.addEventListener('visibilitychange', hidden);
     return () => {
       document.removeEventListener('visibilitychange', hidden);
-      stop();
+      cleanup.current?.();
     };
   }, []);
   useEffect(() => {
-    if (enabled || !active.current) return;
-    const speech = active.current;
-    active.current = null;
-    speech.onend = null;
-      speech.onresult = null;
-      speech.onerror = null;
-    speech.abort();
-    setListening(false);
+    if (enabled || !cleanup.current) return;
+    cleanup.current();
+    setNotice('載入新影片、錄音或比較時會先關閉語音。');
   }, [enabled]);
 
   const toggle = () => {
-    if (active.current) {
-      const speech = active.current;
-      active.current = null;
-      speech.onend = null;
-      speech.onresult = null;
-      speech.onerror = null;
-      speech.abort();
-      setListening(false);
+    if (cleanup.current) {
+      cleanup.current();
       setNotice('語音已關閉。');
       return;
     }
     if (!Recognition || !enabled) return;
-    const speech = new Recognition();
-    speech.lang = 'zh-TW';
-    speech.continuous = true;
-    speech.interimResults = false;
-    speech.onresult = (e) => {
-      if (active.current !== speech) return;
-      const last = e.results[e.results.length - 1];
-      if (e.results.length > e.resultIndex && last?.isFinal && last[0]) latest.current(last[0].transcript);
-    };
-    speech.onerror = ({ error }) => {
-      if (active.current !== speech || error === 'no-speech') return;
-      setNotice(error === 'not-allowed' ? '請在瀏覽器允許麥克風後重試。' : '語音辨識暫不可用，仍可用播放器按鈕。');
-    };
-    speech.onend = () => {
-      if (active.current !== speech) return;
-      active.current = null;
+    let live = true;
+    let speech: Speech | null = null;
+    let retry: number | undefined;
+    let restartsWithoutResult = 0;
+
+    const stop = () => {
+      live = false;
+      cleanup.current = null;
+      clearTimeout(retry);
+      if (speech) {
+        speech.onstart = null;
+        speech.onend = null;
+        speech.onresult = null;
+        speech.onerror = null;
+        speech.abort();
+      }
       setListening(false);
-      setNotice(previous => previous || '瀏覽器已停止聆聽，可重新開啟語音。');
+      setArmed(false);
     };
-    try {
-      active.current = speech;
-      speech.start();
-      setNotice('');
-      setListening(true);
-    } catch {
-      active.current = null;
-      setNotice('無法啟動語音辨識，仍可用播放器按鈕。');
-    }
+    const start = () => {
+      if (!live) return;
+      const current = new Recognition();
+      speech = current;
+      current.lang = 'zh-TW';
+      current.continuous = true;
+      current.interimResults = false;
+      current.onstart = () => {
+        if (live && speech === current) setListening(true);
+      };
+      current.onresult = (event) => {
+        if (!live || speech !== current) return;
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          if (!result?.isFinal || !result[0]) continue;
+          const text = result[0].transcript.trim();
+          if (!text) continue;
+          restartsWithoutResult = 0;
+          setHeard(text);
+          latest.current(text);
+        }
+      };
+      current.onerror = ({ error }) => {
+        if (!live || speech !== current || error === 'no-speech') return;
+        stop();
+        if (error === 'not-allowed' || error === 'service-not-allowed') {
+          setNotice('Safari 未允許語音。請確認麥克風權限與 Siri，再重新開啟。');
+        } else if (error === 'audio-capture') {
+          setNotice('無法使用麥克風；若正在通話，請結束通話再試。');
+        } else {
+          setNotice('語音辨識中斷，請重新開啟；手動按鈕仍可用。');
+        }
+      };
+      current.onend = () => {
+        if (!live || speech !== current) return;
+        setListening(false);
+        speech = null;
+        if (++restartsWithoutResult > 3 || document.hidden) {
+          stop();
+          setNotice('瀏覽器已停止聆聽，可再按一次開啟。');
+          return;
+        }
+        retry = window.setTimeout(start, 450);
+      };
+      try {
+        current.start();
+      } catch {
+        stop();
+        setNotice('Safari 無法啟動或重啟語音，請再按一次開啟。');
+      }
+    };
+
+    cleanup.current = stop;
+    setArmed(true);
+    setHeard('');
+    setNotice('');
+    start();
   };
-  return { supported: !!Recognition, listening, notice, toggle, setNotice };
+  return { supported: !!Recognition, armed, listening, notice, heard, toggle, setNotice };
 }
