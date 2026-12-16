@@ -29,6 +29,11 @@ export function voicePlayback(text: string, now: number, duration: number) {
     const end = secondsAt(range[2]);
     return Number.isFinite(start) && Number.isFinite(end) && start < end && end <= duration ? { start, end } : null;
   }
+  const spokenRewind = new RegExp('^(?:往回|退回|倒退)(?:播放|播|放)(?:前面|前)(' + time + ')$').exec(s);
+  if (spokenRewind) {
+    const seconds = secondsAt(spokenRewind[1]);
+    return seconds > 0 ? { start: Math.max(0, now - seconds), end: null } : null;
+  }
   const relative = '^(?:回到前|往回|向後|向后|倒退|退回|起點前|起点前)(' + time + ')';
   const mixed = new RegExp(relative + '(?:播放|播|放)?' + endpoints + '(' + time + ')(?:播放|播|放)?$').exec(s);
   if (mixed) {

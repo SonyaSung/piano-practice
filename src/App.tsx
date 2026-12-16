@@ -6,6 +6,8 @@ import {
 } from './components/Icons';
 // FORCE_DEPLOY_TIMESTAMP: V_CLEAN_REBOOT_01
 import { clampPan, stepPlaybackRate, voiceControl, voiceLoopRange, voicePlayback } from './voicePlayback';
+import { displayHandView, handCommand, makeHandView, readHandViews, type Hand, type HandViews } from './handViews';
+import { PitchPanel } from './PitchPanel';
 import { usePracticeSpeech } from './usePracticeSpeech';
 import type { LoopRegion, RecordingSession } from './types';
 import { getPracticeAdvice } from './services/geminiService';
@@ -30,6 +32,10 @@ const App: React.FC = () => {
   // --- State: Zoom & Pan ---
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [handViews, setHandViews] = useState<HandViews>({});
+  const [handNotice, setHandNotice] = useState('');
+  const [fileKey, setFileKey] = useState('');
+  const focusedHand = useRef<Hand | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef<{ id: number, x: number, y: number } | null>(null);
   const playerBoxRef = useRef<HTMLDivElement>(null);
@@ -63,10 +69,12 @@ const App: React.FC = () => {
   const chunksRef = useRef<Blob[]>([]);
   const videoPreviewRef = useRef<HTMLVideoElement>(null); // For camera preview
 
+  const calibrating = useRef(false);
+  const [isCalibrating, setIsCalibrating] = useState(false);
   const voiceEndRef = useRef<number | null>(null);
-  const voice = usePracticeSpeech(mediaReady && !isRecording && !comparisonMode, (said) => {
+  const voice = usePracticeSpeech(mediaReady && !isRecording && !comparisonMode && !isCalibrating, (said) => {
     const media = mediaRef.current;
-    if (!media || isRecording || comparisonMode) return;
+    if (!media || isRecording || comparisonMode || calibrating.current) return;
     const play = () => {
       void media.play().then(() => {
         if (mediaRef.current === media) setIsPlaying(!media.paused);
@@ -77,6 +85,13 @@ const App: React.FC = () => {
         voice.setProblem('瀏覽器未允許播放，請先手動按一次播放。');
       });
     };
+    const hand = handCommand(said);
+    if (hand) {
+      const problem = showHand(hand.hand, hand.delta);
+      if (problem) voice.setProblem(problem);
+      else voice.setNotice('');
+      return;
+    }
     const control = voiceControl(said);
     if (control?.type === 'pause') {
       media.pause();
@@ -176,6 +191,8 @@ const App: React.FC = () => {
     const file = event.target.files?.[0];
     if (file) {
       event.target.value = '';
+      calibrating.current = false;
+      setIsCalibrating(false);
       setMediaReady(false);
       setMediaNotice('正在讀取影片或音檔…');
       setDuration(0);
@@ -186,6 +203,11 @@ const App: React.FC = () => {
       setMediaSrc(url);
       setMediaType(file.type.startsWith('audio') || (!file.type && /\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(file.name)) ? 'audio' : 'video');
       setFileName(file.name);
+      const key = 'virtuoso-hand-v1:' + JSON.stringify([file.name, file.size, file.lastModified]);
+      setFileKey(key);
+      setHandViews(readHandViews(key));
+      setHandNotice('');
+      focusedHand.current = null;
       setLoopRegion(null);
       setIsLooping(false);
       setRecordingSession(null);
@@ -209,7 +231,7 @@ const App: React.FC = () => {
 
   const togglePlay = () => {
     const media = mediaRef.current;
-    if (!media) return;
+    if (!media || calibrating.current) return;
     voiceEndRef.current = null;
     if (!media.paused) {
       media.pause();
@@ -234,6 +256,7 @@ const App: React.FC = () => {
   const handleTimeUpdate = () => {
     if (!mediaRef.current) return;
     const curr = mediaRef.current.currentTime;
+    if (calibrating.current) { setCurrentTime(curr); return; }
     const end = voiceEndRef.current;
     if (end !== null && curr >= end) {
       voiceEndRef.current = null;
@@ -281,15 +304,43 @@ const App: React.FC = () => {
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     voiceEndRef.current = null;
     const time = Number(e.target.value);
-    if (mediaRef.current) {
+    if (mediaRef.current && !calibrating.current) {
       mediaRef.current.currentTime = time;
       setCurrentTime(time);
     }
   };
 
   // --- Handlers: Zoom & Pan ---
+  const handLabel = (hand: Hand) => hand === 'left' ? '左手' : '右手';
+
+  const showHand = (hand: Hand, delta = 0): string | null => {
+    if (mediaType !== 'video') return '手部視角只適用於影片。';
+    const view = handViews[hand];
+    const box = playerBoxRef.current;
+    if (!view || !box) return '先放大並拖曳影片，在「手部視角」儲存' + handLabel(hand) + '。';
+    const next = Math.max(1, Math.min(5, (delta && focusedHand.current === hand ? zoom : view.zoom) + delta));
+    focusedHand.current = hand;
+    setZoom(next);
+    setPan(displayHandView(view, next, box.clientWidth, box.clientHeight));
+    setHandNotice('');
+    return null;
+  };
+
+  const saveHand = (hand: Hand) => {
+    const box = playerBoxRef.current;
+    if (!box?.clientWidth || !box.clientHeight || !fileKey) return;
+    const next = { ...handViews, [hand]: makeHandView(zoom, pan.x, pan.y, box.clientWidth, box.clientHeight) };
+    setHandViews(next);
+    focusedHand.current = hand;
+    try {
+      localStorage.setItem(fileKey, JSON.stringify(next));
+      setHandNotice('已儲存' + handLabel(hand));
+    } catch { setHandNotice('已暫存' + handLabel(hand) + '，重新開頁後不會保留。'); }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (zoom <= 1 || !e.isPrimary || e.button !== 0) return;
+    focusedHand.current = null;
     dragStartRef.current = { id: e.pointerId, x: e.clientX - pan.x, y: e.clientY - pan.y };
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging(true);
@@ -309,6 +360,7 @@ const App: React.FC = () => {
   };
 
   const handleZoomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    focusedHand.current = null;
     const newZoom = Number(e.target.value);
     setZoom(newZoom);
     const box = playerBoxRef.current;
@@ -316,6 +368,7 @@ const App: React.FC = () => {
   };
 
   const resetZoom = () => {
+    focusedHand.current = null;
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
@@ -364,6 +417,7 @@ const App: React.FC = () => {
 
   // --- Handlers: Recording ---
   const startRecording = async () => {
+    if (calibrating.current) return;
     setComparisonMode(false); // Disable comparison while recording
     try {
       const constraints = recorderMediaType === 'video' 
@@ -415,6 +469,7 @@ const App: React.FC = () => {
 
   // --- Handlers: Comparison ---
   const startComparison = () => {
+    if (calibrating.current) return;
     if (!mediaRef.current || !recordingRef.current || !loopRegion) {
       alert("Please select a loop region and record a take first.");
       return;
@@ -545,7 +600,7 @@ const App: React.FC = () => {
                   <video 
                     ref={mediaRef as React.RefObject<HTMLVideoElement>}
                     playsInline
-                    controls={useNativeControls && zoom === 1}
+                    controls={useNativeControls && zoom === 1 && !isCalibrating}
                     preload="metadata"
                     key={mediaSrc}
                     src={mediaSrc}
@@ -763,6 +818,29 @@ const App: React.FC = () => {
 
             </div>
           </div>
+          {mediaReady && mediaType === 'video' && (
+            <details className="rounded-lg bg-virtuoso-800 px-3 py-2 text-sm text-gray-200">
+              <summary className="cursor-pointer select-none">手部視角</summary>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {(['left', 'right'] as const).map(hand => (
+                  <React.Fragment key={hand}>
+                    <button type="button" className="rounded bg-virtuoso-700 px-2 py-2" onClick={() => saveHand(hand)}>儲存{handLabel(hand)}</button>
+                    <button type="button" className="rounded bg-virtuoso-700 px-2 py-2 disabled:opacity-40" disabled={!handViews[hand]} onClick={() => showHand(hand)}>看{handLabel(hand)}</button>
+                  </React.Fragment>
+                ))}
+              </div>
+              {handNotice && <p role="status" className="mt-1 text-gray-400">{handNotice}</p>}
+            </details>
+          )}
+          {mediaSrc && (
+            <PitchPanel key={mediaSrc} mediaRef={mediaRef} disabled={!mediaReady || isRecording || comparisonMode}
+              begin={() => {
+                calibrating.current = true;
+                setIsCalibrating(true);
+                if (voice.armed) voice.toggle();
+              }}
+              finish={() => { calibrating.current = false; setIsCalibrating(false); }} />
+          )}
         </section>
 
         {/* Right Column: Recording & Tools (4/12 cols) */}
