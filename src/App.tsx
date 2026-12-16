@@ -15,6 +15,10 @@ const App: React.FC = () => {
   const [mediaSrc, setMediaSrc] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<'video' | 'audio'>('video');
   const [fileName, setFileName] = useState<string>('');
+  const [mediaNotice, setMediaNotice] = useState('');
+  const [mediaReady, setMediaReady] = useState(false);
+  const useNativeControls = /iPhone|iPad|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   
   // --- State: Playback Control ---
   const [isPlaying, setIsPlaying] = useState(false);
@@ -59,7 +63,7 @@ const App: React.FC = () => {
   const videoPreviewRef = useRef<HTMLVideoElement>(null); // For camera preview
 
   const voiceEndRef = useRef<number | null>(null);
-  const voice = usePracticeSpeech(!!mediaSrc && !isRecording && !comparisonMode, (said) => {
+  const voice = usePracticeSpeech(mediaReady && !isRecording && !comparisonMode, (said) => {
     const media = mediaRef.current;
     if (!media || isRecording || comparisonMode) return;
     const play = () => {
@@ -143,10 +147,13 @@ const App: React.FC = () => {
     }
   }, [volume]);
 
-  // Clean up object URLs on unmount
+  useEffect(() => {
+    return () => { if (mediaSrc) URL.revokeObjectURL(mediaSrc); };
+  }, [mediaSrc]);
+
+  // Clean up the initial recording on unmount
   useEffect(() => {
     return () => {
-      if (mediaSrc) URL.revokeObjectURL(mediaSrc);
       if (recordingSession) URL.revokeObjectURL(recordingSession.url);
     };
   }, []);
@@ -155,6 +162,12 @@ const App: React.FC = () => {
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
+      event.target.value = '';
+      setMediaReady(false);
+      setMediaNotice('正在讀取影片或音檔…');
+      setDuration(0);
+      setCurrentTime(0);
+      setIsPlaying(false);
       const url = URL.createObjectURL(file);
       voiceEndRef.current = null;
       setMediaSrc(url);
@@ -170,15 +183,39 @@ const App: React.FC = () => {
   };
 
   // --- Handlers: Playback ---
-  const togglePlay = () => {
-    if (!mediaRef.current) return;
-    voiceEndRef.current = null;
-    if (isPlaying) {
-      mediaRef.current.pause();
+  const handleMediaError = () => {
+    const code = mediaRef.current?.error?.code;
+    setMediaReady(false);
+    setIsPlaying(false);
+    if (code === 3 || code === 4) {
+      setMediaNotice('Safari 無法解碼這支影片。可以先選另一支短影片測試；若只有這支失敗，請用 MP4（H.264）副本。');
     } else {
-      mediaRef.current.play();
+      setMediaNotice('檔案讀取中斷。請先確認原片能在「照片」播完，再回來重新選片。');
     }
-    setIsPlaying(!isPlaying);
+  };
+
+  const togglePlay = () => {
+    const media = mediaRef.current;
+    if (!media) return;
+    voiceEndRef.current = null;
+    if (!media.paused) {
+      media.pause();
+      return;
+    }
+    if (media.error) {
+      handleMediaError();
+      return;
+    }
+    void media.play().catch((error: unknown) => {
+      if (mediaRef.current !== media) return;
+      setIsPlaying(false);
+      if (media.error) handleMediaError();
+      else if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        setMediaNotice('瀏覽器未允許播放。請在 Safari 開啟這頁，用影片上的播放鈕試一次。');
+      } else if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setMediaNotice('影片沒有開始播放，請確認原片已載入，再重選影片。');
+      }
+    });
   };
 
   const handleTimeUpdate = () => {
@@ -221,7 +258,9 @@ const App: React.FC = () => {
 
   const handleLoadedMetadata = () => {
     if (mediaRef.current) {
-      setDuration(mediaRef.current.duration);
+      setDuration(Number.isFinite(mediaRef.current.duration) ? mediaRef.current.duration : 0);
+      setMediaReady(true);
+      setMediaNotice('');
       mediaRef.current.volume = volume;
     }
   };
@@ -493,15 +532,22 @@ const App: React.FC = () => {
                   <video 
                     ref={mediaRef as React.RefObject<HTMLVideoElement>}
                     playsInline
+                    controls={useNativeControls && zoom === 1}
+                    preload="metadata"
+                    key={mediaSrc}
                     src={mediaSrc}
                     className="w-full h-full object-contain transition-transform duration-75"
                     style={{
                       transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                       cursor: zoom > 1 ? (isDragging ? 'grabbing' : 'grab') : 'default'
                     }}
-                    onClick={zoom === 1 ? togglePlay : undefined} // Only toggle play on click if not zoomed
+                    onClick={zoom === 1 && !useNativeControls ? togglePlay : undefined}
                     onTimeUpdate={handleTimeUpdate}
                     onLoadedMetadata={handleLoadedMetadata}
+                    onPlay={() => { setIsPlaying(true); setMediaNotice(''); }}
+                    onPause={() => setIsPlaying(false)}
+                    onEnded={() => setIsPlaying(false)}
+                    onError={handleMediaError}
                   />
                 </div>
               ) : (
@@ -509,7 +555,13 @@ const App: React.FC = () => {
                    <div className="text-6xl animate-pulse text-virtuoso-accent">♫</div>
                    <audio 
                      ref={mediaRef as React.RefObject<HTMLAudioElement>}
+                     key={mediaSrc}
+                     preload="metadata"
                      src={mediaSrc}
+                     onPlay={() => { setIsPlaying(true); setMediaNotice(''); }}
+                     onPause={() => setIsPlaying(false)}
+                     onEnded={() => setIsPlaying(false)}
+                     onError={handleMediaError}
                      onTimeUpdate={handleTimeUpdate}
                      onLoadedMetadata={handleLoadedMetadata}
                    />
@@ -572,11 +624,12 @@ const App: React.FC = () => {
               )}
             </div>
 
+            {mediaNotice && <p role="status" className="mb-2 text-sm text-gray-200">{mediaNotice}</p>}
             <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-gray-300">
               {voice.supported ? (
                 <>
                   <button type="button" onClick={voice.toggle} aria-pressed={voice.listening}
-                    disabled={!voice.listening && (!mediaSrc || isRecording || comparisonMode)}
+                    disabled={!voice.listening && (!mediaReady || isRecording || comparisonMode)}
                     className="rounded border border-gray-600 px-2 py-1 hover:bg-gray-700 disabled:opacity-50">
                     {voice.listening ? '停止語音控制' : '開啟語音控制'}
                   </button>
