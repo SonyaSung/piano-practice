@@ -158,7 +158,7 @@ const App: React.FC = () => {
       const url = URL.createObjectURL(file);
       voiceEndRef.current = null;
       setMediaSrc(url);
-      setMediaType(file.type.startsWith('audio') ? 'audio' : 'video');
+      setMediaType(file.type.startsWith('audio') || (!file.type && /\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(file.name)) ? 'audio' : 'video');
       setFileName(file.name);
       setLoopRegion(null);
       setIsLooping(false);
@@ -436,8 +436,8 @@ const App: React.FC = () => {
            {/* File Input */}
            <label className="flex items-center gap-2 cursor-pointer bg-virtuoso-700 hover:bg-virtuoso-600 px-4 py-2 rounded-full transition-all text-sm font-medium shadow-md border border-white/5">
             <UploadIcon className="w-4 h-4" />
-            <span className="max-w-[100px] truncate md:max-w-xs">{fileName || "Load File"}</span>
-            <input type="file" onChange={handleFileUpload} accept="audio/*,video/*" className="hidden" />
+            <span className="max-w-[100px] truncate md:max-w-xs">{fileName || "選擇影片或音檔"}</span>
+            <input type="file" onChange={handleFileUpload} accept="audio/*,video/*,.mov,.mp4,.m4v" aria-label="選擇影片或音檔" className="sr-only" />
           </label>
           
           <div className="h-6 w-px bg-virtuoso-700 mx-1"></div>
@@ -492,6 +492,7 @@ const App: React.FC = () => {
                 <div className="w-full h-full overflow-hidden">
                   <video 
                     ref={mediaRef as React.RefObject<HTMLVideoElement>}
+                    playsInline
                     src={mediaSrc}
                     className="w-full h-full object-contain transition-transform duration-75"
                     style={{
