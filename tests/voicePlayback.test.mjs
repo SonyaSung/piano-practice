@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { voicePlayback as p, voiceControl as c, stepPlaybackRate, clampPan } from '../src/voicePlayback.ts';
 const cases = [
+  ['short range', p('一到三秒',0,40), {start:1,end:3}],
+  ['short range with trailing play', p('二到五秒播放',0,40), {start:2,end:5}],
+  ['short range with leading play', p('播放二到十二秒',0,40), {start:2,end:12}],
+  ['short Arabic range', p('播放 2 到 12 秒',0,40), {start:2,end:12}],
+  ['reject reversed short range', p('八到三秒',0,40), null],
   ['minutes and seconds', p('從一分零五秒放到一分二十秒',2,120), {start:65,end:80}],
   ['spoken hundreds', p('從第一百零一秒播到第一百二十秒',2,180), {start:101,end:120}],
   ['fractional seconds', p('從第1.5秒放到第20秒',2,40), {start:1.5,end:20}],

@@ -635,7 +635,7 @@ const App: React.FC = () => {
                     className="rounded border border-gray-600 px-2 py-1 hover:bg-gray-700 disabled:opacity-50">
                     {voice.armed ? '停止語音控制' : '開啟語音控制'}
                   </button>
-                  <span>「從第五秒播到第十二秒」、「往回五秒播到這裡」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」、「加速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
+                  <span>「一到三秒」、「播放二到十二秒」、「往回五秒播到這裡」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」、「加速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
                   <span role="status">{voice.listening ? '正在聆聽。' : voice.armed ? '正在連接語音。' : ''} {voice.heard ? '聽到：「' + voice.heard + '」。' : ''} {voice.notice}</span>
                 </>
               ) : <span>此瀏覽器不支援語音控制，仍可手動播放。</span>}

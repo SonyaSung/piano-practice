@@ -23,9 +23,10 @@ export function voicePlayback(text: string, now: number, duration: number) {
   if (!Number.isFinite(now) || !(duration > 0)) return null;
   const s = text.normalize('NFKC').replace(/[\s，。！？、,!?；;：:]/g, '').replace(/\.$/, '').replace(/^[請请]/,'');
   const endpoints = '(?:到|至|終點(?:到)?|终点(?:到)?|結束(?:在)?|结束(?:在)?)第?';
-  const range = new RegExp('^(?:從|从|起點|起点|起始)?第?(' + time + ')(?:播放|播|放)?' + endpoints + '(' + time + ')(?:開始播放|开始播放|播放|播|放)?$').exec(s);
+  const range = new RegExp('^(?:播放|播|放)?(?:從|从|起點|起点|起始)?第?(' + time + '|' + numeral + ')(?:播放|播|放)?' + endpoints + '(' + time + ')(?:開始播放|开始播放|播放|播|放)?$').exec(s);
   if (range) {
-    const start = secondsAt(range[1]), end = secondsAt(range[2]);
+    const start = range[1].endsWith('秒') ? secondsAt(range[1]) : at(range[1]);
+    const end = secondsAt(range[2]);
     return Number.isFinite(start) && Number.isFinite(end) && start < end && end <= duration ? { start, end } : null;
   }
   const relative = '^(?:回到前|往回|向後|向后|倒退|退回|起點前|起点前)(' + time + ')';
