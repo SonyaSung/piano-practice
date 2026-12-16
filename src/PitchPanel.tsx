@@ -1,3 +1,4 @@
+import { waitForNativeSpeech } from './nativePracticeSpeech';
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import createStretch from 'signalsmith-stretch';
@@ -112,6 +113,8 @@ export function PitchPanel({ mediaRef, begin, finish, disabled }: {
         setTargetHz(null);
         // Start in the same gesture that grants access, but never monitor through speakers.
         const g = await getGraph(element);
+        if (!active()) return;
+        await waitForNativeSpeech();
         if (!active()) return;
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('請在 Safari 開啟並允許使用麥克風。');
         const pending = navigator.mediaDevices.getUserMedia({ audio: {

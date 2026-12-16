@@ -1,3 +1,4 @@
+import { isNativeIos, waitForNativeSpeech } from './nativePracticeSpeech';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   PlayIcon, PauseIcon, LoopIcon, UploadIcon, 
@@ -59,6 +60,7 @@ const App: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
 
   // --- State: Settings & Help ---
+  const [showVoiceHelp, setShowVoiceHelp] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCopyFeedback, setShowCopyFeedback] = useState(false);
 
@@ -418,6 +420,8 @@ const App: React.FC = () => {
   // --- Handlers: Recording ---
   const startRecording = async () => {
     if (calibrating.current) return;
+    if (voice.armed) voice.toggle();
+    await waitForNativeSpeech();
     setComparisonMode(false); // Disable comparison while recording
     try {
       const constraints = recorderMediaType === 'video' 
@@ -568,8 +572,14 @@ const App: React.FC = () => {
         </div>
       </header>
 
+      {showVoiceHelp && (
+        <div role="dialog" aria-modal="true" aria-label="口令說明" className="fixed inset-0 z-[70] flex flex-col bg-virtuoso-900 px-3 pb-3">
+          <button type="button" onClick={() => setShowVoiceHelp(false)} className="self-end px-3 py-3">關閉口令說明</button>
+          <iframe src="/voice-help.html" title="口令說明" className="w-full flex-1 rounded bg-white" />
+        </div>
+      )}
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-7xl mx-auto w-full">
+      <main className="flex-1 p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-7xl mx-auto w-full">
         
         {/* Left Column: Reference Player (8/12 cols) */}
         <section className="lg:col-span-8 flex flex-col gap-4">
@@ -710,7 +720,11 @@ const App: React.FC = () => {
                   )}
                 </>
               ) : <span>此瀏覽器不支援語音控制。</span>}
-              <a href="/voice-help.html" target="_blank" rel="noopener noreferrer" className="ml-auto underline">口令說明<span className="sr-only">（新分頁）</span></a>
+              {isNativeIos ? (
+                <button type="button" onClick={() => setShowVoiceHelp(true)} className="ml-auto underline">口令說明</button>
+              ) : (
+                <a href="/voice-help.html" target="_blank" rel="noopener noreferrer" className="ml-auto underline">口令說明<span className="sr-only">（新分頁）</span></a>
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               

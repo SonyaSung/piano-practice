@@ -1,3 +1,4 @@
+import { isNativeIos, NativePracticeSpeech } from './nativePracticeSpeech';
 import { useEffect, useRef, useState } from 'react';
 
 type SpeechResult = { isFinal: boolean; 0?: { transcript: string } };
@@ -20,7 +21,7 @@ export function usePracticeSpeech(enabled: boolean, command: (text: string) => v
   const latest = useRef(command);
   useEffect(() => { latest.current = command; }, [command]);
   const host = window as unknown as { SpeechRecognition?: new () => Speech; webkitSpeechRecognition?: new () => Speech };
-  const Recognition = host.SpeechRecognition ?? host.webkitSpeechRecognition;
+  const Recognition = isNativeIos ? NativePracticeSpeech : (host.SpeechRecognition ?? host.webkitSpeechRecognition);
 
   useEffect(() => {
     const hidden = () => {

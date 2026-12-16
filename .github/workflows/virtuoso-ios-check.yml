@@ -1,0 +1,33 @@
+name: Compile iPhone beta without signing
+on:
+  push:
+    branches: [virtuoso-voice-playback]
+    paths:
+      - 'ios/**'
+      - 'src/**'
+      - 'package*.json'
+      - '.github/workflows/virtuoso-ios-check.yml'
+permissions:
+  contents: read
+jobs:
+  ios-compile:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - name: Check out the exact beta commit
+        run: |
+          git clone https://github.com/SonyaSung/piano-practice.git source
+          git -C source checkout --detach "$GITHUB_SHA"
+      - name: Build web assets, test commands and sync iOS
+        working-directory: source
+        run: |
+          node --version
+          npm ci
+          node --test tests/*.mjs
+          npm run build
+          npx --no-install cap sync ios
+      - name: Compile for the iOS Simulator (unsigned)
+        working-directory: source
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Virtuoso" CODE_SIGNING_ALLOWED=NO build
