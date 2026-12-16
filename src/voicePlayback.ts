@@ -43,12 +43,21 @@ export function voicePlayback(text: string, now: number, duration: number) {
   const start = Math.max(0, now - seconds);
   return back[2] ? (now > start ? { start, end: now } : null) : { start, end: null };
 }
+export function voiceLoopRange(text: string, duration: number) {
+  const spoken = text.normalize('NFKC').replace(/[\s，。！？、,!?；;：:]/g, '').replace(/\.$/, '').replace(/^[請请]/,'');
+  const match = /^(?:一直|重複|重复|循環|循环)(?:播放|播|放)?(.+)$/.exec(spoken)
+    ?? /^(.+?)(?:循環|循环|重複|重复)(?:播放|播|放)?$/.exec(spoken);
+  if (!match) return null;
+  const range = voicePlayback(match[1], 0, duration);
+  return range && range.end !== null ? { start: range.start, end: range.end } : null;
+}
+
 export function voiceControl(text: string) {
   const s = text.normalize('NFKC').replace(/[\s，。！？、,!?；;：:]/g, '').replace(/\.$/,'').replace(/^[請请]/, '');
   if (/^(?:暫停|暂停|暫停播放|暂停播放|停止播放)$/.test(s)) return { type: 'pause' } as const;
   if (/^(?:播放|繼續|继续|繼續播放|继续播放|恢復播放|恢复播放)$/.test(s)) return { type: 'resume' } as const;
   if (/^(?:重播|重新播放|從頭播放|从头播放|再播一遍|再播一次)$/.test(s)) return { type: 'replay' } as const;
-  if (/^(?:開啟|开启|打開|打开|開始|开始)(?:循環|循环)(?:播放)?$/.test(s)) return { type: 'loop', value: true } as const;
+  if (/^(?:(?:開啟|开启|打開|打开|開始|开始)(?:循環|循环)(?:播放)?|(?:循環|循环|重複|重复)播放)$/.test(s)) return { type: 'loop', value: true } as const;
   if (/^(?:關閉|关闭|停止|取消)(?:循環|循环)(?:播放)?$/.test(s)) return { type: 'loop', value: false } as const;
   if (/^(?:正常速度|原速|一倍速|1倍速)(?:播放)?$/.test(s)) return { type: 'rate', value: 1 } as const;
   if (/^(?:加速|快一點|快一点|再快一點|再快一点)(?:播放)?$/.test(s)) return { type: 'stepRate', value: 0.25 } as const;

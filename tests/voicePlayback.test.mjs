@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { voicePlayback as p, voiceControl as c, stepPlaybackRate, clampPan } from '../src/voicePlayback.ts';
+import { voicePlayback as p, voiceControl as c, voiceLoopRange as l, stepPlaybackRate, clampPan } from '../src/voicePlayback.ts';
 const cases = [
+  ['real iPhone transcript', l('循環播放六到20秒',59), {start:6,end:20}],
+  ['loop suffix', l('六到二十秒循環播放',59), {start:6,end:20}],
+  ['loop with polite prefix', l('請循環播放六到二十秒',59), {start:6,end:20}],
+  ['plain playback is not a loop', l('播放六到二十秒',59), null],
+  ['invalid loop range', l('循環播放六到六十秒',59), null],
+  ['loop existing segment', c('循環播放'), {type:'loop',value:true}],
   ['short range', p('一到三秒',0,40), {start:1,end:3}],
   ['short range with trailing play', p('二到五秒播放',0,40), {start:2,end:5}],
   ['short range with leading play', p('播放二到十二秒',0,40), {start:2,end:12}],

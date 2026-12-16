@@ -5,7 +5,7 @@ import {
   ShareIcon, BookOpenIcon, CheckIcon
 } from './components/Icons';
 // FORCE_DEPLOY_TIMESTAMP: V_CLEAN_REBOOT_01
-import { clampPan, stepPlaybackRate, voiceControl, voicePlayback } from './voicePlayback';
+import { clampPan, stepPlaybackRate, voiceControl, voiceLoopRange, voicePlayback } from './voicePlayback';
 import { usePracticeSpeech } from './usePracticeSpeech';
 import type { LoopRegion, RecordingSession } from './types';
 import { getPracticeAdvice } from './services/geminiService';
@@ -128,9 +128,20 @@ const App: React.FC = () => {
       voice.setNotice('速度設為 ' + rate + ' 倍。');
       return;
     }
+    const loop = voiceLoopRange(said, media.duration);
+    if (loop) {
+      voiceEndRef.current = null;
+      setLoopRegion(loop);
+      setIsLooping(true);
+      media.currentTime = loop.start;
+      setCurrentTime(loop.start);
+      voice.setNotice('正在循環：' + loop.start + ' 到 ' + loop.end + ' 秒。');
+      play();
+      return;
+    }
     const range = voicePlayback(said, media.currentTime, media.duration);
     if (!range) {
-      voice.setNotice('沒有執行這句口令。片段的終點須晚於起點，且不能超過影片長度。');
+      voice.setNotice('沒執行這句。可試「播放六到二十秒」或「循環播放六到二十秒」，片段須在影片長度內。');
       return;
     }
     voiceEndRef.current = range.end;
@@ -575,7 +586,7 @@ const App: React.FC = () => {
             {loopRegion && (
                <div className="absolute top-4 left-4 flex gap-2 pointer-events-none">
                  <div className="bg-virtuoso-gold/90 text-black px-2 py-1 rounded text-xs font-bold uppercase flex items-center gap-1 shadow-lg">
-                   <LoopIcon className="w-3 h-3" />
+                   {isLooping ? <LoopIcon className="w-3 h-3" /> : <span>單次</span>}
                    {formatTime(loopRegion.start)} - {formatTime(loopRegion.end)}
                  </div>
                </div>
@@ -635,7 +646,7 @@ const App: React.FC = () => {
                     className="rounded border border-gray-600 px-2 py-1 hover:bg-gray-700 disabled:opacity-50">
                     {voice.armed ? '停止語音控制' : '開啟語音控制'}
                   </button>
-                  <span>「一到三秒」、「播放二到十二秒」、「往回五秒播到這裡」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」、「加速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
+                  <span>「一到三秒」、「播放二到十二秒」、「循環播放六到二十秒」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」、「加速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
                   <span role="status">{voice.listening ? '正在聆聽。' : voice.armed ? '正在連接語音。' : ''} {voice.heard ? '聽到：「' + voice.heard + '」。' : ''} {voice.notice}</span>
                 </>
               ) : <span>此瀏覽器不支援語音控制，仍可手動播放。</span>}
