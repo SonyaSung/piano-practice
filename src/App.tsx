@@ -5,6 +5,8 @@ import {
   ShareIcon, BookOpenIcon, CheckIcon
 } from './components/Icons';
 // FORCE_DEPLOY_TIMESTAMP: V_CLEAN_REBOOT_01
+import { voiceControl, voicePlayback } from './voicePlayback';
+import { usePracticeSpeech } from './usePracticeSpeech';
 import type { LoopRegion, RecordingSession } from './types';
 import { getPracticeAdvice } from './services/geminiService';
 
@@ -56,6 +58,84 @@ const App: React.FC = () => {
   const chunksRef = useRef<Blob[]>([]);
   const videoPreviewRef = useRef<HTMLVideoElement>(null); // For camera preview
 
+  const voiceEndRef = useRef<number | null>(null);
+  const voice = usePracticeSpeech(!!mediaSrc && !isRecording && !comparisonMode, (said) => {
+    const media = mediaRef.current;
+    if (!media || isRecording || comparisonMode) return;
+    const play = () => {
+      void media.play().then(() => {
+        if (mediaRef.current === media) setIsPlaying(!media.paused);
+      }).catch(() => {
+        if (mediaRef.current !== media) return;
+        voiceEndRef.current = null;
+        setIsPlaying(false);
+        voice.setNotice('瀏覽器未允許播放，請先手動按一次播放。');
+      });
+    };
+    const control = voiceControl(said);
+    if (control?.type === 'pause') {
+      media.pause();
+      setIsPlaying(false);
+      voice.setNotice('已暫停。');
+      return;
+    }
+    if (control?.type === 'resume') {
+      voice.setNotice('繼續播放。');
+      play();
+      return;
+    }
+    if (control?.type === 'replay') {
+      const region = loopRegion;
+      if (region && region.end <= media.duration) {
+        voiceEndRef.current = isLooping ? null : region.end;
+        media.currentTime = region.start;
+      } else {
+        voiceEndRef.current = null;
+        media.currentTime = 0;
+      }
+      setCurrentTime(media.currentTime);
+      voice.setNotice('正在重播。');
+      play();
+      return;
+    }
+    if (control?.type === 'loop') {
+      if (!control.value) {
+        setIsLooping(false);
+        voice.setNotice('已關閉循環。');
+        return;
+      }
+      if (!loopRegion || loopRegion.end > media.duration) {
+        voice.setNotice('先說「從第五秒播到第十二秒」設定片段。');
+        return;
+      }
+      voiceEndRef.current = null;
+      setIsLooping(true);
+      media.currentTime = loopRegion.start;
+      setCurrentTime(loopRegion.start);
+      voice.setNotice('正在循環播放。');
+      play();
+      return;
+    }
+    if (control?.type === 'rate') {
+      media.playbackRate = control.value;
+      setPlaybackRate(control.value);
+      voice.setNotice('速度設為 ' + control.value + ' 倍。');
+      return;
+    }
+    const range = voicePlayback(said, media.currentTime, media.duration);
+    if (!range) {
+      voice.setNotice('沒有辨識到有效口令。試說：從第五秒播到第十二秒。');
+      return;
+    }
+    voiceEndRef.current = range.end;
+    if (range.end !== null) setLoopRegion({ start: range.start, end: range.end });
+    setIsLooping(false);
+    media.currentTime = range.start;
+    setCurrentTime(range.start);
+    voice.setNotice(range.end === null ? '已往回播放。' : '播放指定片段，到終點停下。');
+    play();
+  });
+
   // --- Effects ---
   useEffect(() => {
     if (mediaRef.current) {
@@ -76,6 +156,7 @@ const App: React.FC = () => {
     const file = event.target.files?.[0];
     if (file) {
       const url = URL.createObjectURL(file);
+      voiceEndRef.current = null;
       setMediaSrc(url);
       setMediaType(file.type.startsWith('audio') ? 'audio' : 'video');
       setFileName(file.name);
@@ -91,6 +172,7 @@ const App: React.FC = () => {
   // --- Handlers: Playback ---
   const togglePlay = () => {
     if (!mediaRef.current) return;
+    voiceEndRef.current = null;
     if (isPlaying) {
       mediaRef.current.pause();
     } else {
@@ -102,6 +184,15 @@ const App: React.FC = () => {
   const handleTimeUpdate = () => {
     if (!mediaRef.current) return;
     const curr = mediaRef.current.currentTime;
+    const end = voiceEndRef.current;
+    if (end !== null && curr >= end) {
+      voiceEndRef.current = null;
+      mediaRef.current.pause();
+      mediaRef.current.currentTime = end;
+      setCurrentTime(end);
+      setIsPlaying(false);
+      return;
+    }
     setCurrentTime(curr);
 
     // Loop Logic
@@ -136,6 +227,7 @@ const App: React.FC = () => {
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    voiceEndRef.current = null;
     const time = Number(e.target.value);
     if (mediaRef.current) {
       mediaRef.current.currentTime = time;
@@ -185,6 +277,7 @@ const App: React.FC = () => {
 
   // --- Handlers: Looping ---
   const setLoopStart = () => {
+    voiceEndRef.current = null;
     if (!mediaRef.current) return;
     const current = mediaRef.current.currentTime;
     setLoopRegion(prev => ({
@@ -195,6 +288,7 @@ const App: React.FC = () => {
   };
 
   const setLoopEnd = () => {
+    voiceEndRef.current = null;
     if (!mediaRef.current) return;
     const current = mediaRef.current.currentTime;
     setLoopRegion(prev => ({
@@ -209,6 +303,7 @@ const App: React.FC = () => {
   };
 
   const clearLoop = () => {
+    voiceEndRef.current = null;
     setLoopRegion(null);
     setIsLooping(false);
   };
@@ -280,6 +375,7 @@ const App: React.FC = () => {
     }
 
     setComparisonMode(true);
+    voiceEndRef.current = null;
     setComparisonState('playingRef');
     
     // Setup Reference
@@ -475,6 +571,19 @@ const App: React.FC = () => {
               )}
             </div>
 
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-gray-300">
+              {voice.supported ? (
+                <>
+                  <button type="button" onClick={voice.toggle} aria-pressed={voice.listening}
+                    disabled={!voice.listening && (!mediaSrc || isRecording || comparisonMode)}
+                    className="rounded border border-gray-600 px-2 py-1 hover:bg-gray-700 disabled:opacity-50">
+                    {voice.listening ? '停止語音控制' : '開啟語音控制'}
+                  </button>
+                  <span>「從第五秒播到第十二秒」、「往回五秒播到這裡」、「暫停」、「繼續」、「重播」、「開啟循環」、「半速」或「原速」。麥克風由瀏覽器辨識，可能連線處理。</span>
+                  <span role="status">{voice.notice || (voice.listening ? '正在聆聽' : '')}</span>
+                </>
+              ) : <span>此瀏覽器不支援語音控制，仍可手動播放。</span>}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               
               {/* Left Group: Playback & Volume */}
