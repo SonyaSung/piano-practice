@@ -15,6 +15,12 @@ export function voicePlayback(text: string, now: number, duration: number) {
     const start = at(range[1]), end = at(range[2]);
     return Number.isFinite(start) && Number.isFinite(end) && start < end && end <= duration ? { start, end } : null;
   }
+  const mixed = new RegExp('^(?:回到前|往回|向後|向后|倒退|退回|起點前|起点前)(' + numeral + ')秒(?:播放|播)?(?:到|至|終點(?:到)?|终点(?:到)?)第?(' + numeral + ')秒(?:播放|播)?$').exec(s);
+  if (mixed) {
+    const seconds = at(mixed[1]), end = at(mixed[2]);
+    const start = Math.max(0, now - seconds);
+    return seconds > 0 && Number.isFinite(end) && start < end && end <= duration ? { start, end } : null;
+  }
   const back = new RegExp('^(?:回到前|往回|向後|向后|倒退|退回|起點前|起点前)(' + numeral + ')秒(?:繼續|继续|再)?(?:播放|播)?(到這裡|到这里|到現在|到现在|終點是現在|终点是现在)?$').exec(s);
   if (!back) return null;
   const seconds = at(back[1]);

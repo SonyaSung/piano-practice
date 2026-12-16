@@ -4,6 +4,8 @@ import { voicePlayback as p, voiceControl as c } from '../src/voicePlayback.ts';
 const cases = [
   ['absolute range', p('請從第五秒播到第十二秒。',20,60), {start:5,end:12}],
   ['start/end labels', p('起點第５秒，終點第１２秒',20,60), {start:5,end:12}],
+  ['relative start with explicit end', p('起點前五秒，終點第十八秒',20,60), {start:15,end:18}],
+  ['relative start after end', p('往回五秒播到第十二秒',20,60), null],
   ['relative range', p('往回五秒播到這裡',20,60), {start:15,end:20}],
   ['clamp at zero', p('請回到前五秒播放',3,60), {start:0,end:null}],
   ['reversed range', p('從第十二秒播到第五秒',20,60), null],
